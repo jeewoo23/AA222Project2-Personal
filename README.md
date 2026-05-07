@@ -1,124 +1,136 @@
-# Project2 Starter Code
+# Project 2 — Constrained Optimization
 
-## Code overview
-- `language.txt` is a text file specifying the programming language in which the assignment is completed. *This is the very first thing you should edit*
-- `project2_py` is a folder with starter code for completing the project in python
-    - `project2_py/project2.py` contains the function `optimize` in which your code must be written.
-    - `project2_py/helpers.py` contains optimization problems, random search, and test functions.
-- `project2_jl` is a folder with starter code for completing the project in Julia.
-    - `project2_jl/project2.jl` contains the function `optimize` in which your code must be written.
-    - `project2_jl/helpers.jl` contains optimization problems, random search, and test functions.
-- `localtest.py` runs tests on `project2_py`
-- `localtest.jl` runs tests on `project2_jl`
-- `make_submission.sh` is a shell script which will create a zip file for submission to gradescope (Unix).
-- `make_submission_gitbash.sh` is a shell script which will create a zip file for submission to gradescope (Windows GitBash + 7-Zip).
-- `make_submission.bat` is a batch file to create a zip file for submission to gradescope (Windows PowerShell + 7-Zip).
+## Algorithm Overview
 
+Two algorithms are implemented: **Augmented Lagrangian Method (ALM)** and **Interior Point (Log Barrier)**. Both use **BFGS with Armijo backtracking** as the inner unconstrained solver.
 
-## Rules
-In this project, you will be implementing a function `optimize` that minimizes a function with a limited number of evaluations.
-- We provide you a function `f(x)`, it's gradient `g(x)`, a function evaluating the constraints `c(x)`, and a number of allowed evaluations `n`.
-- Each call to `f` or `c` counts as one evaluation while each call to `g` counts as two evaluations. Note that `f` returns a scalar, while `g` and `c` both return vectors.
-- The only external libraries allowed for your implementation of optimize are numpy and scipy.stats in Python and Statistics and Distributions in Julia. In addition to those, you may use any of the standard libraries of either language.
-- You can use different optimization strategies for each problem, since we pass you a string `prob` in the call to `optimize`.
-- You can base your algorithm on those found in the book or online, but you must give credit.
-- Although you may discuss your algorithm with others, you must not share code.
+### BFGS with Armijo Backtracking (Inner Solver)
 
+BFGS maintains an approximation of the inverse Hessian and computes descent directions from it. The inverse Hessian is updated each iteration using the rank-2 formula. If the curvature condition fails, the update is skipped. Step lengths are chosen by Armijo backtracking, halving the step size until sufficient decrease is achieved. Constraint gradients are computed by forward finite differences, costing `dim` additional constraint evaluations per gradient call.
 
-## Deliverables
+### Augmented Lagrangian Method (ALM)
 
-The core deliverables for this project consist of submitting an optimization algorithm to an autograder, and comparing different optimization algorithms in a write-up. 
+ALM solves a sequence of unconstrained subproblems. After each inner BFGS solve, the Lagrange multipliers are updated and the penalty parameter is tightened. Starting from infeasible points is handled naturally — the penalty term drives iterates toward the feasible region without a separate initialization phase.
 
-### Pass the autograder
-The autograder will call the function `optimize` (located at `project2_jl/project2.jl` or `project2_py/project2.py` depending on the language chosen. In order to pass on a given problem, `optimize` must return a feasible point for at least 475 out of 500 different initial guesses (`x0`). The autograder does not require that you use a different algorithm for each problem, but you are free to do so. 
+### Interior Point (Log Barrier)
 
-To locally test if your implementation is working, you should run one of the following commands, depending on your choice of language. 
-`julia localtest.jl`
-`python3 localtest.py`
-You should see `Pass: optimize returns a feasible solution on X/500 random seeds.` for all the simple problems. 
+The log barrier method minimizes a sequence of barrier subproblems, shrinking the barrier parameter each outer iteration so the solution slides along the central path toward the constrained optimum. Since strict feasibility is required, a **Phase I** procedure runs first: BFGS minimizes total constraint violation to find a strictly feasible starting point. If Phase I fails, the method falls back to ALM.
 
-To submit your code to the autograder, create the zip file for your submission by running
-- On Unix: `bash ./make_submission.sh`
-- On Windows (GitBash + 7-Zip): `bash ./make_submission_gitbash.sh`
-- On Windows (PowerShell + 7-Zip): `make_submission.bat`
+---
 
-Then, submit the created zip file `project2.zip` on `Gradescope/AA222/Project2`.
+## Per-Problem Description
 
-### Prepare your README.pdf
-In the README, you will be required to describe the algorithms called by `optimize`, as well as compare the performance of at least two distinct algorithms on the simple problems. 
+### simple1
+**Problem:** 2D, bilinear objective, two inequality constraints, budget n = 2000.
 
-#### Description of algorithms
-For each of the five problems given, describe:
-- The algorithm you chose to solve it.
-- How you decided which hyperparameters to choose.
-- Why you think it works.
-- At least one pro and one con to the chosen algorithm.
+**Algorithm:** Augmented Lagrangian Method  
+**Hyperparameters:** `n_outer=10`, `rho0=1.0`, `rho_scale=2.0`
 
-#### Comparison of algorithms
-You must compare the performance of at least two algorithms by doing the following.
-- For `simple1` and `simple2`, plot the feasible region (where `c(x) <= 0`) on top of a contour plot of `f(x)`. Show the path taken by the algorithm for at least three initial conditions on this plot. Make a separate plot for at least two distinct algorithms (four plots). For both problems the axis limits should be (-3, 3).
-- For only `simple2`, and for at least two distinct algorithms, plot the objective function versus iteration, and maximum constraint violation versus iteration, for at least three initial conditions. Plot the curves for different initial conditions on the same plot, but make a separate plot for the objective and constraint violation, and for each of the two algorithms compared (four plots). 
+The penalty starts weak and doubles each outer iteration. With 10 outer iterations the eval budget is split evenly (~190 evals/iteration), which is enough for BFGS to converge each subproblem. The weak initial penalty lets BFGS follow the objective gradient toward the feasible region rather than being dominated by the penalty from the start.
 
-Submit your README.pdf on `Gradescope/AA222/Project2 Writeup`.
+**Pro:** Handles infeasible starting points naturally — no initialization phase required.  
+**Con:** Convergence to the true optimum depends on the penalty schedule; a poor choice can make the inner subproblem ill-conditioned.
 
-## FAQ
+---
 
-#### My strategy involves randomness. Are the score averaged with different random seeds?
-Yes! The scores are averaged over 500 runs with different seeds.
+### simple2
+**Problem:** 2D, Rosenbrock objective, two inequality constraints, budget n = 2000.
 
-#### Where are the Hessians?
-We are not providing the Hessian function for you to use. But feel free to estimate it with calls to f and g. The cost would depend on the number of calls to f and g you end up making.
+**Algorithm:** Augmented Lagrangian Method  
+**Hyperparameters:** `n_outer=15`, `rho0=100.0`, `rho_scale=2.0`
 
-#### How many submission can we make?
-Unlimited!
+Rosenbrock has large gradients near the feasible boundary. A weak initial penalty is overwhelmed by the objective gradient and fails to enforce feasibility reliably. Starting at `rho0=100` ensures the constraint penalty is competitive with the objective gradient from the first outer iteration.
 
-#### Can we exceed the max number of evaluations when making the plots for the README?
-Yes! In python, you can get around the assertion error by calling the `problem.nolimit()` method to allow infinite evaluations. In Julia, you can pass in `n = Inf` to optimize.
+**Pro:** Robust to the large gradients of Rosenbrock — the high initial penalty enforces feasibility immediately.  
+**Con:** A high initial penalty can make the first subproblem numerically difficult; BFGS may converge to a local minimum if started far from the optimum.
 
-#### How long does the autograder take to grade?
-It shouldn't take more than 10 minutes to grade. If your submission times-out during grading, please contact us on Ed.
+---
 
-#### How are leaderboard scores computed?
-All of the problems are designed to have an optimal value near 0. The closer you are to 0, the closer you are to winning! The total score is the sum of all 5 problems (all of the problems are weighted the same). Constraint violations will still yield finite scores, but subject to huge penalties.
+### simple3
+**Problem:** 3D, linear objective, single unit-ball constraint, budget n = 2000.
 
-#### Can I write code outside of the `optimize` function?
-Yes, you can organize your code however you want as long as, at the end of the day, optimize works as described. Note that if you decide to create additional files, please make sure to import/include (python/julia respectively) them in your project2 file, or else they won’t be available to the autograder.
+**Algorithm:** Interior Point (Log Barrier)  
+**Hyperparameters:** `mu0=1.0`, `mu_scale=0.1`, `n_outer=12`
 
-#### Can I change the starter code files?
-Yes, they are not used in the autograder, so you have complete ownership over them!
+ALM struggled to consistently enforce the curved unit-ball constraint. The log barrier keeps iterates strictly inside the ball at all times and slides smoothly to the boundary as the barrier parameter shrinks by a factor of 10 each iteration.
 
-#### Do I have to manually keep track of how many times the functions have been called?
-Nope, we've decided to be very generous and provide a method for doing just that!
+**Pro:** Strict feasibility is guaranteed at every iterate; the barrier naturally keeps the solution inside the ball.  
+**Con:** Requires Phase I to find a strictly feasible starting point, costing additional evaluations. Falls back to ALM if Phase I fails.
 
-- In Julia:
-`count(f)` will return how many times the function `f` has been called. For convenience, `count(f, g)` will give `count(f) + 2*count(g) + count(c)`. Ex:
-```julia
-function optimize(f, g, c, x0, n, prob)
-    while count(f, g, c) < n
-        # ... do some optimization
-    end
-    return x_best
-end
-```
+---
 
-- In Python: the `optimize` function has additional input argument `count`, which takes no arguments and evaluates to `f + 2g`. Ex:
-```python
-def optimize(f, g, c, x0, n, count, prob):
-    while count() < n:
-        # ... do some optimization
-    return x_best
-```
-* In Python, do not use the AssertionError as an indication that you have reached the count limit. On Gradescope we do not throw that error.
+### secret1
+**Problem:** 10D, 40 inequality constraints, budget n = 20000.
 
-#### My README plots require an optimization path, but optimize only returns the optimum itself!
-`optimize` is geared towards the autograder's evaluation of your method, so it only returns the final point. However, if you're coding with the README in mind (which is a good idea!), you may want to design your code in a way that is conducive to both requirements by writing methods thats collect the optimization history. See the following julia example:
-```julia
-function optimize(f, g, c, x0, n, prob)
-    if prob == "simple1"
-        x_history = some_method(f, g, c, x0, n)
-    else
-        x_history = some_other_method(f, g, c, x0, n)
-    end
-    return last(x_history)
-end
-```
+**Algorithm:** Augmented Lagrangian Method  
+**Hyperparameters:** `n_outer=15`, `rho0=1.0`, `rho_scale=2.0`
+
+With 40 constraints, many are likely inactive at the optimum. ALM handles this gracefully — inactive constraints contribute zero penalty and zero gradient automatically. Interior Point would require all 40 constraints to be strictly satisfied simultaneously, making Phase I expensive and unreliable in 10D.
+
+**Pro:** Scales well with many constraints — inactive constraints are ignored automatically.  
+**Con:** With 40 constraints and 10 dimensions, the Jacobian costs 10 constraint evaluations per gradient call, consuming budget quickly.
+
+---
+
+### secret2
+**Problem:** 18D, 12 inequality constraints, budget n = 20000.
+
+**Algorithm:** Interior Point (Log Barrier)  
+**Hyperparameters:** `mu0=1.0`, `mu_scale=0.1`, `n_outer=15`
+
+With few constraints relative to the dimension, the feasible region is large and Phase I can reliably find a strictly feasible starting point. The log barrier provides a smooth, well-conditioned optimization trajectory through the interior.
+
+**Pro:** The central path in 18D is smooth and well-conditioned for BFGS.  
+**Con:** The 18D Jacobian costs 18 constraint evaluations per gradient call, and Phase I may fail near infeasible regions, requiring an ALM fallback.
+
+---
+
+## Algorithm Comparison
+
+### Contour Plots with Optimization Paths
+
+The following plots show the feasible region (green shading) overlaid on a contour plot of f(x). Squares mark starting points; stars mark the final solution. The optimizer aims for the darkest blue region (minimum of f) while staying within the feasible region.
+
+**Simple 1 — ALM**
+
+![Simple 1 ALM Path](plots/simple1_alm_path.png)
+
+**Simple 1 — Interior Point**
+
+![Simple 1 IP Path](plots/simple1_ip_path.png)
+
+Both algorithms converge to the tip of the leaf-shaped feasible region — the point on the boundary closest to the unconstrained minimum. All three starting points converge to the same optimum.
+
+**Simple 2 — ALM**
+
+![Simple 2 ALM Path](plots/simple2_alm_path.png)
+
+**Simple 2 — Interior Point**
+
+![Simple 2 IP Path](plots/simple2_ip_path.png)
+
+ALM paths start from more distant infeasible points, demonstrating robustness to initialization. IP paths start closer to the boundary since Phase I must first find a strictly feasible interior point. All paths converge to (1, 1).
+
+---
+
+### Convergence Plots (Simple 2)
+
+**ALM — Objective vs Iteration**
+
+![Simple 2 ALM Objective](plots/simple2_alm_objective.png)
+
+**ALM — Max Constraint Violation vs Iteration**
+
+![Simple 2 ALM Violation](plots/simple2_alm_violation.png)
+
+ALM drives both the objective and constraint violation to near zero within the first outer iteration, reflecting its strength on well-conditioned problems with a strong enough initial penalty.
+
+**Interior Point — Objective vs Iteration**
+
+![Simple 2 IP Objective](plots/simple2_ip_objective.png)
+
+**Interior Point — Max Constraint Violation vs Iteration**
+
+![Simple 2 IP Violation](plots/simple2_ip_violation.png)
+
+Interior Point shows the characteristic central-path convergence: the objective decreases by roughly one decade per outer iteration as the barrier parameter shrinks by a factor of 10. Constraint violation stays at zero throughout, confirming the barrier method never leaves the feasible interior.
