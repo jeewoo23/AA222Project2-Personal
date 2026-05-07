@@ -161,7 +161,7 @@ def _phase1(c, x0, count, n):
 
 
 def _interior_point(f, g, c, x0, n, count, mu0=1.0, mu_scale=0.1, n_outer=12,
-                    _hist=None, _conv_hist=None):
+                    _hist=None, _conv_hist=None, _bfgs_hist=None):
     """
     Log barrier interior point method for inequality constraints c(x) <= 0.
 
@@ -181,11 +181,11 @@ def _interior_point(f, g, c, x0, n, count, mu0=1.0, mu_scale=0.1, n_outer=12,
     # Phase I ─ find strictly feasible starting point
     c_x = c(x)
     if np.any(c_x >= 0.0):
-        phase1_budget = min(n // 8, 250)
+        phase1_budget = 250 if np.isinf(n) else min(int(n) // 8, 250)
         # Leave enough room for the barrier method after Phase I
         phase1_n = min(count() + phase1_budget,
                        n - safe_margin - n_outer * safe_margin)
-        if phase1_n > count():
+        if np.isfinite(phase1_n) and phase1_n > count():
             x = _phase1(c, x, count, phase1_n)
         c_x = c(x)
 
@@ -194,7 +194,7 @@ def _interior_point(f, g, c, x0, n, count, mu0=1.0, mu_scale=0.1, n_outer=12,
         return _augmented_lagrangian(f, g, c, x0, n, count)
 
     usable = n - count() - n_outer * safe_margin
-    budget_per_outer = max(1, usable // n_outer)
+    budget_per_outer = 10**7 if np.isinf(usable) else max(1, int(usable) // n_outer)
 
     mu = mu0
     x_best = x.copy()
@@ -224,7 +224,7 @@ def _interior_point(f, g, c, x0, n, count, mu0=1.0, mu_scale=0.1, n_outer=12,
         if inner_n <= count():
             break
 
-        x_new = _bfgs(barrier_obj, barrier_grad, x, count, inner_n)
+        x_new = _bfgs(barrier_obj, barrier_grad, x, count, inner_n, _x_hist=_bfgs_hist)
 
         # Accept x_new only if still in the interior
         if count() < n:
@@ -256,7 +256,7 @@ def _interior_point(f, g, c, x0, n, count, mu0=1.0, mu_scale=0.1, n_outer=12,
 
 def _augmented_lagrangian(f, g, c, x0, n, count,
                           n_outer=None, rho0=1.0, rho_scale=2.0,
-                          _hist=None, _conv_hist=None):
+                          _hist=None, _conv_hist=None, _bfgs_hist=None):
     """
     Augmented Lagrangian Method (PHR formulation) for inequality constraints c(x) <= 0.
 
@@ -291,7 +291,7 @@ def _augmented_lagrangian(f, g, c, x0, n, count,
     # Distribute usable budget evenly; each outer iter gets budget_per_outer evals
     # before safe_margin is consumed.
     usable = n - count() - n_outer * safe_margin
-    budget_per_outer = max(1, usable // n_outer)
+    budget_per_outer = 10**7 if np.isinf(usable) else max(1, int(usable) // n_outer)
 
     x_best = x0.copy()
     f_best = np.inf
@@ -329,10 +329,9 @@ def _augmented_lagrangian(f, g, c, x0, n, count,
             phi = np.maximum(lam_k + rho_k * c_val, 0.0)  # active multipliers
             return g_val + J.T @ phi
 
-        step_buf = [] if _hist is not None else None
-        x = _bfgs(alm_obj, alm_grad, x, count, inner_n, _x_hist=step_buf)
+        x = _bfgs(alm_obj, alm_grad, x, count, inner_n, _x_hist=_bfgs_hist)
         if _hist is not None:
-            _hist.extend(step_buf)
+            _hist.append(x.copy())
 
         if count() >= n:
             break
