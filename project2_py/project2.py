@@ -145,17 +145,21 @@ def _bfgs(obj, grad_fn, x0, count, n, max_iter=1000, _x_hist=None):
 
 def _phase1(c, x0, count, n):
     """
-    BFGS on Σ max(0, cᵢ)² to find a strictly feasible starting point.
+    BFGS on Σ max(0, cᵢ + δ)² to find a strictly feasible starting point.
+    Uses max(c + δ, 0) so the gradient is zero only when c ≤ -δ (strictly interior),
+    preventing convergence to the boundary where c = 0 and the gradient vanishes.
     Uses only c-evals (no f or g calls).
     """
+    delta = 1e-6
+
     def p1_obj(x_):
         c_val = c(x_)
-        return float(np.sum(np.maximum(c_val, 0.0) ** 2))
+        return float(np.sum(np.maximum(c_val + delta, 0.0) ** 2))
 
     def p1_grad(x_):
         c_val = c(x_)
         J = _constraint_jacobian(c, x_, c_val)
-        phi = np.maximum(c_val, 0.0)
+        phi = np.maximum(c_val + delta, 0.0)
         return 2.0 * J.T @ phi
 
     return _bfgs(p1_obj, p1_grad, x0, count, n)
@@ -394,7 +398,7 @@ def optimize(f, g, c, x0, n, count, prob):
                                      n_outer=10, rho0=1.0, rho_scale=2.0)
     elif prob == "simple2":
         return _augmented_lagrangian(f, g, c, x0, n, count,
-                                     n_outer=15, rho0=100.0, rho_scale=2.0)
+                                     n_outer=15, rho0=1.0, rho_scale=2.0)
     elif prob == "simple3":
         return _interior_point(f, g, c, x0, n, count,
                                mu0=1.0, mu_scale=0.1, n_outer=12)
