@@ -25,11 +25,12 @@ def _constraint_jacobian(c, x, c_x, h=1e-5):
     Returns J of shape (cdim, dim). Costs dim c-evals.
     """
     dim = len(x)
+    c_x = np.asarray(c_x).ravel()
     J = np.zeros((len(c_x), dim))
     for j in range(dim):
         e = np.zeros(dim)
         e[j] = h
-        J[:, j] = (c(x + e) - c_x) / h
+        J[:, j] = (np.asarray(c(x + e)).ravel() - c_x) / h
     return J
 
 
@@ -375,6 +376,10 @@ def optimize(f, g, c, x0, n, count, prob):
     Returns:
         x_best (np.array): best selection of variables found
     """
+    _c_raw = c
+    def c(x_):
+        return np.asarray(_c_raw(x_)).ravel()
+
     if prob == "simple1":
         # 2D, smooth — default settings work well
         return _augmented_lagrangian(f, g, c, x0, n, count,
