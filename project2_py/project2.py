@@ -206,6 +206,8 @@ def _interior_point(f, g, c, x0, n, count, mu0=1.0, mu_scale=0.1, n_outer=12,
             break
 
         mu_k = float(mu)
+        if mu_k < 1e-8:
+            break
 
         def barrier_obj(x_):
             c_val = c(x_)
@@ -398,8 +400,8 @@ def optimize(f, g, c, x0, n, count, prob):
                                mu0=1.0, mu_scale=0.1, n_outer=12)
     elif prob == "secret2":
         return _interior_point(f, g, c, x0, n, count,
-                               mu0=1.0, mu_scale=0.1, n_outer=15)
+                               mu0=1.0, mu_scale=0.1, n_outer=10)
     else:
-        # secret1 — larger budget, more outer iterations for multiplier refinement
+        # secret1 — early exit after 3 consecutive feasible iterations
         return _augmented_lagrangian(f, g, c, x0, n, count,
-                                     n_outer=15, rho0=1.0, rho_scale=2.0)
+                                     n_outer=10, rho0=1.0, rho_scale=2.0)
