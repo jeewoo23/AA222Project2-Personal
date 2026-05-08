@@ -298,6 +298,7 @@ def _augmented_lagrangian(f, g, c, x0, n, count,
     f_best = np.inf
     x_least_infeasible = x0.copy()
     viol_least = np.inf
+    consecutive_feasible = 0
 
     for _ in range(n_outer):
         if count() >= n:
@@ -343,15 +344,20 @@ def _augmented_lagrangian(f, g, c, x0, n, count,
             _conv_hist.append((x.copy(), viol))
 
         if viol == 0.0:
+            consecutive_feasible += 1
             # Strictly feasible per autograder definition (np.all(c(x) <= 0))
             if count() < n:
                 f_x = f(x)
                 if f_x < f_best:
                     f_best = f_x
                     x_best = x.copy()
-        elif viol < viol_least:
-            viol_least = viol
-            x_least_infeasible = x.copy()
+            if consecutive_feasible >= 3:
+                break
+        else:
+            consecutive_feasible = 0
+            if viol < viol_least:
+                viol_least = viol
+                x_least_infeasible = x.copy()
 
         lam = np.maximum(lam + rho * c_x, 0.0)
         rho = min(rho * rho_scale, rho_max)
