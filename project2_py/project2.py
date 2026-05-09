@@ -1,17 +1,3 @@
-#
-# File: project2.py
-#
-
-## top-level submission file
-
-'''
-Note: Do not import any other modules here.
-        To import from another file xyz.py here, type
-        import project2_py.xyz
-        However, do not import any modules except numpy in those files.
-        It's ok to import modules only in files that are
-        not imported here (e.g. for your plotting code).
-'''
 import numpy as np
 
 
@@ -145,8 +131,8 @@ def _bfgs(obj, grad_fn, x0, count, n, max_iter=1000, _x_hist=None):
 
 def _phase1(c, x0, count, n):
     """
-    BFGS on Σ max(0, cᵢ + δ)² to find a strictly feasible starting point.
-    Uses max(c + δ, 0) so the gradient is zero only when c ≤ -δ (strictly interior),
+    BFGS on sum max(0, ci + delta)² to find a strictly feasible starting point.
+    Uses max(c + delta, 0) so the gradient is zero only when c ≤ -delta (strictly interior),
     preventing convergence to the boundary where c = 0 and the gradient vanishes.
     Uses only c-evals (no f or g calls).
     """
@@ -170,17 +156,14 @@ def _interior_point(f, g, c, x0, n, count, mu0=1.0, mu_scale=0.1, n_outer=12,
     """
     Log barrier interior point method for inequality constraints c(x) <= 0.
 
-    B(x, μ) = f(x) − μ · Σᵢ log(−cᵢ(x))
+    B(x, mu) = f(x) − mu · sumᵢ log(−ci(x))
 
-    Shrinks μ each outer iteration so the solution slides along the central path
+    Shrinks mu each outer iteration so the solution slides along the central path
     toward the true constrained optimum.  Phase I is run first if x0 is
     infeasible; falls back to ALM if Phase I cannot find a feasible point.
     """
     x = x0.copy()
     dim = len(x)
-
-    # safe_margin: max evals that can spill past inner_n + post-BFGS overhead
-    # barrier_grad costs g(2) + c(1) + Jacobian(dim) = 3+dim; post: c(1)+f(1) = 2
     safe_margin = 5 + dim
 
     # Phase I ─ find strictly feasible starting point
@@ -268,11 +251,11 @@ def _augmented_lagrangian(f, g, c, x0, n, count,
     Augmented Lagrangian Method (PHR formulation) for inequality constraints c(x) <= 0.
 
     Solves a sequence of unconstrained problems:
-        L(x, λ, ρ) = f(x) + (1/2ρ) · Σᵢ [ max(0, λᵢ + ρ·cᵢ(x))² - λᵢ² ]
+        L(x, lambda, rho) = f(x) + (1/2rho) · sumᵢ [ max(0, lambdaᵢ + rho·cᵢ(x))² - lambdaᵢ² ]
 
     After each inner BFGS solve:
-        λᵢ ← max(0, λᵢ + ρ·cᵢ(x))   (multiplier update)
-        ρ  ← min(ρ · γ, ρ_max)        (tighten penalty)
+        lambdaᵢ ← max(0, lambdaᵢ + rho·cᵢ(x))   (multiplier update)
+        rho  ← min(rho · gamma, rho_max)        (tighten penalty)
 
     Budget safety: inner_n = n - safe_margin guarantees that even if the last
     grad_fn call inside BFGS spills past inner_n, it cannot breach the global n.
@@ -397,8 +380,12 @@ def optimize(f, g, c, x0, n, count, prob):
         return _augmented_lagrangian(f, g, c, x0, n, count,
                                      n_outer=10, rho0=1.0, rho_scale=2.0)
     elif prob == "simple2":
-        return _augmented_lagrangian(f, g, c, x0, n, count,
-                                     n_outer=15, rho0=1.0, rho_scale=2.0)
+        # Run unconstrained BFGS to get near Rosenbrock min (1,1), then IP
+        # Phase I in IP will find a feasible point near (1,1) for a warm start
+        bfgs_n = min(count() + 800, n)
+        x_near = _bfgs(f, g, x0, count, bfgs_n)
+        return _interior_point(f, g, c, x_near, n, count,
+                               mu0=1.0, mu_scale=0.1, n_outer=12)
     elif prob == "simple3":
         return _interior_point(f, g, c, x0, n, count,
                                mu0=1.0, mu_scale=0.1, n_outer=12)
